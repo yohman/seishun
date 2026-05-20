@@ -1,0 +1,887 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>俺たちの青春マップ</title>
+    <script src="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.js"></script>
+    <link href="https://unpkg.com/maplibre-gl@3.6.2/dist/maplibre-gl.css" rel="stylesheet" />
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            overflow: hidden;
+            background: white;
+        }
+
+        #splash {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: white;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 10000;
+            transition: opacity 1s ease-out;
+        }
+
+        #splash.fade-out {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        #calligraphy {
+            position: relative;
+            font-size: 80px;
+            font-weight: 900;
+            color: black;
+            white-space: nowrap;
+        }
+
+        .kanji {
+            display: inline-block;
+            opacity: 0;
+        }
+
+        #map {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+
+        #routes-panel {
+            position: fixed;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.2);
+            padding: 12px 16px;
+            display: flex;
+            gap: 12px;
+            z-index: 1000;
+            max-width: 90vw;
+            overflow-x: auto;
+        }
+
+        .route-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 6px;
+            cursor: pointer;
+            user-select: none;
+            min-width: 60px;
+        }
+
+        .route-icon {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            transition: all 0.2s;
+            position: relative;
+        }
+
+        .route-item.active .route-icon {
+            transform: scale(1.1);
+        }
+
+        .route-item.inactive .route-icon {
+            opacity: 0.3;
+        }
+
+        .route-name {
+            font-size: 11px;
+            font-weight: 500;
+            color: #000;
+            text-align: center;
+            max-width: 80px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .route-item-hint {
+            font-size: 8px;
+            color: rgba(0, 0, 0, 0.4);
+            text-align: center;
+            margin-top: 2px;
+            display: none;
+        }
+
+        .route-item:hover .route-item-hint {
+            display: block;
+        }
+
+        #timeline-panel {
+            position: fixed;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(255, 255, 255, 0.2);
+            padding: 12px 16px;
+            width: 350px;
+            max-width: 90vw;
+            z-index: 1000;
+        }
+
+        #play-button {
+            width: 36px;
+            height: 36px;
+            background: rgba(0, 0, 0, 0.8);
+            color: white;
+            border-radius: 50%;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 14px;
+            transition: all 0.2s;
+            flex-shrink: 0;
+        }
+
+        #play-button:hover {
+            background: rgba(0, 0, 0, 1);
+        }
+
+        #timeline-controls {
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        #timeline-right {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+
+        #speed-controls {
+            display: flex;
+            gap: 4px;
+            justify-content: flex-end;
+        }
+
+        .speed-button {
+            padding: 2px 8px;
+            font-size: 10px;
+            background: rgba(150, 150, 150, 0.3);
+            color: rgba(0, 0, 0, 0.6);
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.2s;
+            user-select: none;
+        }
+
+        .speed-button.active {
+            background: rgba(80, 80, 80, 0.7);
+            color: white;
+        }
+
+        .speed-button:hover {
+            background: rgba(100, 100, 100, 0.5);
+        }
+
+        #timeline-bar {
+            position: relative;
+            width: 100%;
+            height: 8px;
+            background: rgba(0, 0, 0, 0.15);
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        #timeline-progress {
+            position: absolute;
+            top: 0;
+            left: 0;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.7);
+            width: 0%;
+            transition: width 0.1s linear;
+            border-radius: 4px;
+        }
+
+        #timeline-handle {
+            position: absolute;
+            top: 50%;
+            left: 0%;
+            transform: translate(-50%, -50%);
+            width: 16px;
+            height: 16px;
+            background: rgba(0, 0, 0, 0.8);
+            border-radius: 50%;
+            cursor: grab;
+        }
+
+        #timeline-handle:active {
+            cursor: grabbing;
+        }
+
+        #time-display {
+            font-size: 10px;
+            font-weight: 400;
+            text-align: left;
+            color: rgba(0, 0, 0, 0.7);
+        }
+
+        .waypoint-popup {
+            background: rgba(255, 255, 255, 0.25);
+            padding: 2px;
+            font-size: 9px;
+            font-weight: 400;
+            position: relative;
+            white-space: nowrap;
+            color: rgba(0, 0, 0, 0.7);
+        }
+
+        .maplibregl-popup-content {
+            padding: 0;
+            border-radius: 0;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.15);
+        }
+
+        .maplibregl-popup-anchor-bottom .maplibregl-popup-tip,
+        .maplibregl-popup-anchor-top .maplibregl-popup-tip,
+        .maplibregl-popup-anchor-left .maplibregl-popup-tip,
+        .maplibregl-popup-anchor-right .maplibregl-popup-tip {
+            display: none;
+        }
+
+        .maplibregl-popup-close-button {
+            display: none;
+        }
+
+        .maplibregl-popup-tip {
+            display: none;
+        }
+
+        #calligraphy svg {
+            max-width: 90vw;
+            height: auto;
+        }
+    </style>
+</head>
+<body>
+    <div id="splash">
+        <div id="calligraphy"></div>
+    </div>
+
+    <div id="map"></div>
+
+    <div id="timeline-panel">
+        <div id="timeline-controls">
+            <div id="play-button">▶</div>
+            <div id="timeline-right">
+                <div id="speed-controls">
+                    <div class="speed-button" data-speed="1">1x</div>
+                    <div class="speed-button" data-speed="2">2x</div>
+                    <div class="speed-button" data-speed="4">4x</div>
+                    <div class="speed-button active" data-speed="8">8x</div>
+                    <div class="speed-button" data-speed="16">16x</div>
+                    <div class="speed-button" data-speed="32">32x</div>
+                </div>
+                <div id="timeline-bar">
+                    <div id="timeline-progress"></div>
+                    <div id="timeline-handle"></div>
+                </div>
+                <div id="time-display">00:00 / 00:00</div>
+            </div>
+        </div>
+    </div>
+
+    <div id="routes-panel"></div>
+
+    <script>
+        // Reggae-inspired color palette
+        const ROUTE_COLORS = [
+            '#C8102E', // Red
+            '#FFCD00', // Yellow/Gold
+            '#007A3D', // Green
+            '#1A1A1A', // Black
+            '#FF8C00', // Orange
+            '#228B22', // Forest Green
+            '#FFD700', // Gold
+            '#006400', // Dark Green
+            '#8B0000', // Dark Red
+            '#FFA500'  // Orange
+        ];
+
+        // Global state
+        let map;
+        let routes = [];
+        let isPlaying = false;
+        let currentTime = 0;
+        let totalDuration = 0;
+        let animationFrame;
+        let routeMarkers = {};
+        let waypointPopups = {};
+        let playbackSpeed = 8;
+
+        // Parse GPX file
+        async function parseGPX(filename) {
+            const response = await fetch(filename);
+            const text = await response.text();
+            const parser = new DOMParser();
+            const xml = parser.parseFromString(text, 'text/xml');
+
+            const name = filename.split('/').pop().replace('.gpx', '').replace(/_/g, ' ');
+            
+            const trackPoints = [];
+            const trkpts = xml.querySelectorAll('trkpt');
+            trkpts.forEach(pt => {
+                const lat = parseFloat(pt.getAttribute('lat'));
+                const lon = parseFloat(pt.getAttribute('lon'));
+                const timeEl = pt.querySelector('time');
+                const time = timeEl ? new Date(timeEl.textContent) : null;
+                trackPoints.push({ lat, lon, time });
+            });
+
+            const waypoints = [];
+            const wpts = xml.querySelectorAll('wpt');
+            wpts.forEach(wpt => {
+                const lat = parseFloat(wpt.getAttribute('lat'));
+                const lon = parseFloat(wpt.getAttribute('lon'));
+                const nameEl = wpt.querySelector('name');
+                const timeEl = wpt.querySelector('time');
+                const descEl = wpt.querySelector('desc');
+                waypoints.push({
+                    lat,
+                    lon,
+                    name: nameEl ? nameEl.textContent : '',
+                    time: timeEl ? new Date(timeEl.textContent) : null,
+                    desc: descEl ? descEl.textContent : ''
+                });
+            });
+
+            return { name, trackPoints, waypoints };
+        }
+
+        // Initialize map
+        async function initMap() {
+            map = new maplibregl.Map({
+                container: 'map',
+                style: {
+                    version: 8,
+                    sources: {
+                        'carto': {
+                            type: 'raster',
+                            tiles: ['https://a.basemaps.cartocdn.com/light_all/{z}/{x}/{y}.png'],
+                            tileSize: 256,
+                            attribution: '© OpenStreetMap contributors, © CARTO'
+                        }
+                    },
+                    layers: [{
+                        id: 'carto-light',
+                        type: 'raster',
+                        source: 'carto',
+                        minzoom: 0,
+                        maxzoom: 19
+                    }]
+                },
+                center: [139.956, 35.836],
+                zoom: 14
+            });
+
+            map.on('load', async () => {
+                // Load all GPX files
+                const gpxFiles = [
+                    'edwin_ru_7eleven_1.gpx',
+                    'Misho_RU_Tenfuji.gpx',
+                    'nozomu_ru_shinkashiwa_1.gpx',
+                    'soichi_ru_shogakko.gpx',
+                    'Takuya_ru_teimidaikouen.gpx',
+                    'Yamato_ru_restaurant.gpx',
+                    'yoh_ru_cocos.gpx'
+                ];
+
+                for (let i = 0; i < gpxFiles.length; i++) {
+                    const route = await parseGPX(gpxFiles[i]);
+                    route.color = ROUTE_COLORS[i % ROUTE_COLORS.length];
+                    route.active = true;
+                    route.id = i;
+                    routes.push(route);
+                }
+
+                // Calculate total duration
+                calculateDuration();
+
+                // Add route lines to map
+                routes.forEach(route => {
+                    addRouteToMap(route);
+                });
+
+                // Initialize UI
+                initRoutesPanel();
+                initTimeline();
+
+                // Start animation after splash
+                startSplashAnimation();
+            });
+        }
+
+        // Calculate duration from all routes
+        function calculateDuration() {
+            let minTime = Infinity;
+            let maxTime = -Infinity;
+
+            routes.forEach(route => {
+                route.trackPoints.forEach(pt => {
+                    if (pt.time) {
+                        minTime = Math.min(minTime, pt.time.getTime());
+                        maxTime = Math.max(maxTime, pt.time.getTime());
+                    }
+                });
+                route.waypoints.forEach(wp => {
+                    if (wp.time) {
+                        minTime = Math.min(minTime, wp.time.getTime());
+                        maxTime = Math.max(maxTime, wp.time.getTime());
+                    }
+                });
+            });
+
+            totalDuration = (maxTime - minTime) / 1000; // in seconds
+            routes.forEach(route => {
+                route.startTime = minTime;
+            });
+        }
+
+        // Add route to map
+        function addRouteToMap(route) {
+            const coordinates = route.trackPoints.map(pt => [pt.lon, pt.lat]);
+
+            // Store full coordinates for later use
+            route.fullCoordinates = coordinates;
+
+            map.addSource(`route-${route.id}`, {
+                type: 'geojson',
+                data: {
+                    type: 'Feature',
+                    properties: {},
+                    geometry: {
+                        type: 'LineString',
+                        coordinates: [] // Start with empty coordinates
+                    }
+                }
+            });
+
+            map.addLayer({
+                id: `route-line-${route.id}`,
+                type: 'line',
+                source: `route-${route.id}`,
+                layout: {
+                    'line-join': 'round',
+                    'line-cap': 'round'
+                },
+                paint: {
+                    'line-color': route.color,
+                    'line-width': 4
+                }
+            });
+
+            // Create marker for current position (hidden initially)
+            const el = document.createElement('div');
+            el.style.width = '16px';
+            el.style.height = '16px';
+            el.style.borderRadius = '50%';
+            el.style.backgroundColor = route.color;
+            el.style.border = '3px solid white';
+            el.style.boxShadow = '0 0 4px rgba(0,0,0,0.3)';
+            el.style.display = 'none'; // Hidden initially
+
+            const marker = new maplibregl.Marker({ element: el })
+                .setLngLat([coordinates[0][0], coordinates[0][1]])
+                .addTo(map);
+
+            routeMarkers[route.id] = marker;
+        }
+
+        // Initialize routes panel
+        function initRoutesPanel() {
+            const panel = document.getElementById('routes-panel');
+            
+            routes.forEach(route => {
+                const item = document.createElement('div');
+                item.className = 'route-item active';
+                item.dataset.routeId = route.id;
+
+                const icon = document.createElement('div');
+                icon.className = 'route-icon';
+                icon.style.backgroundColor = route.color;
+
+                const name = document.createElement('div');
+                name.className = 'route-name';
+                name.textContent = route.name;
+
+                const hint = document.createElement('div');
+                hint.className = 'route-item-hint';
+                hint.textContent = 'double-click to solo';
+
+                item.appendChild(icon);
+                item.appendChild(name);
+                item.appendChild(hint);
+                panel.appendChild(item);
+
+                // Single click: toggle on/off
+                item.addEventListener('click', (e) => {
+                    // Prevent click from firing if it's part of a double-click
+                    if (e.detail === 1) {
+                        setTimeout(() => {
+                            if (e.detail === 1) {
+                                toggleRoute(route, item);
+                            }
+                        }, 200);
+                    }
+                });
+
+                // Double click: solo this route (turn all others off)
+                item.addEventListener('dblclick', () => {
+                    soloRoute(route, item);
+                });
+            });
+        }
+
+        // Toggle a single route on/off
+        function toggleRoute(route, item) {
+            route.active = !route.active;
+            item.classList.toggle('active');
+            item.classList.toggle('inactive');
+            
+            if (!route.active) {
+                clearRoute(route);
+            } else {
+                // Redraw route up to current time when toggled back on
+                updateTimeline();
+            }
+        }
+
+        // Solo a route (turn all others off, this one on)
+        function soloRoute(targetRoute, targetItem) {
+            routes.forEach(route => {
+                const item = document.querySelector(`[data-route-id="${route.id}"]`);
+                
+                if (route.id === targetRoute.id) {
+                    // Turn this route on if not already
+                    if (!route.active) {
+                        route.active = true;
+                        item.classList.add('active');
+                        item.classList.remove('inactive');
+                    }
+                } else {
+                    // Turn all other routes off
+                    if (route.active) {
+                        route.active = false;
+                        item.classList.remove('active');
+                        item.classList.add('inactive');
+                        clearRoute(route);
+                    }
+                }
+            });
+            
+            // Redraw the active route
+            updateTimeline();
+        }
+
+        // Clear a route from the map
+        function clearRoute(route) {
+            // Clear route line
+            if (map.getSource(`route-${route.id}`)) {
+                map.getSource(`route-${route.id}`).setData({
+                    type: 'Feature',
+                    properties: {},
+                    geometry: {
+                        type: 'LineString',
+                        coordinates: []
+                    }
+                });
+            }
+            
+            // Hide marker
+            if (routeMarkers[route.id]) {
+                routeMarkers[route.id].getElement().style.display = 'none';
+            }
+            
+            // Hide all waypoints for this route
+            route.waypoints.forEach((wp, idx) => {
+                const wpKey = `${route.id}-${idx}`;
+                if (waypointPopups[wpKey]) {
+                    waypointPopups[wpKey].popup.remove();
+                    waypointPopups[wpKey].marker.remove();
+                    delete waypointPopups[wpKey];
+                }
+            });
+        }
+
+        // Initialize timeline
+        function initTimeline() {
+            const playButton = document.getElementById('play-button');
+            const timelineBar = document.getElementById('timeline-bar');
+            const timelineHandle = document.getElementById('timeline-handle');
+            const speedButtons = document.querySelectorAll('.speed-button');
+            let isDragging = false;
+
+            playButton.addEventListener('click', () => {
+                isPlaying = !isPlaying;
+                playButton.textContent = isPlaying ? '⏸' : '▶';
+                
+                if (isPlaying) {
+                    animate();
+                } else {
+                    cancelAnimationFrame(animationFrame);
+                }
+            });
+
+            // Speed button controls
+            speedButtons.forEach(button => {
+                button.addEventListener('click', () => {
+                    speedButtons.forEach(btn => btn.classList.remove('active'));
+                    button.classList.add('active');
+                    playbackSpeed = parseFloat(button.dataset.speed);
+                });
+            });
+
+            timelineBar.addEventListener('click', (e) => {
+                const rect = timelineBar.getBoundingClientRect();
+                const x = e.clientX - rect.left;
+                const percent = x / rect.width;
+                currentTime = percent * totalDuration;
+                updateTimeline();
+            });
+
+            timelineHandle.addEventListener('mousedown', (e) => {
+                isDragging = true;
+                e.preventDefault();
+            });
+
+            document.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    const rect = timelineBar.getBoundingClientRect();
+                    const x = e.clientX - rect.left;
+                    const percent = Math.max(0, Math.min(1, x / rect.width));
+                    currentTime = percent * totalDuration;
+                    updateTimeline();
+                }
+            });
+
+            document.addEventListener('mouseup', () => {
+                isDragging = false;
+            });
+        }
+
+        // Animation loop
+        function animate() {
+            if (!isPlaying) return;
+
+            currentTime += 0.1 * playbackSpeed;
+            if (currentTime >= totalDuration) {
+                currentTime = totalDuration;
+                isPlaying = false;
+                document.getElementById('play-button').textContent = '▶';
+            }
+
+            updateTimeline();
+            animationFrame = requestAnimationFrame(animate);
+        }
+
+        // Update timeline and markers
+        function updateTimeline() {
+            const percent = (currentTime / totalDuration) * 100;
+            document.getElementById('timeline-progress').style.width = percent + '%';
+            document.getElementById('timeline-handle').style.left = percent + '%';
+
+            const minutes = Math.floor(currentTime / 60);
+            const seconds = Math.floor(currentTime % 60);
+            const totalMinutes = Math.floor(totalDuration / 60);
+            const totalSeconds = Math.floor(totalDuration % 60);
+            
+            document.getElementById('time-display').textContent = 
+                `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')} / ` +
+                `${String(totalMinutes).padStart(2, '0')}:${String(totalSeconds).padStart(2, '0')}`;
+
+            // Clear waypoints that are ahead of current time
+            const currentTimestamp = routes[0].startTime + (currentTime * 1000);
+            Object.keys(waypointPopups).forEach(wpKey => {
+                const [routeId, wpIdx] = wpKey.split('-').map(Number);
+                const route = routes[routeId];
+                const wp = route.waypoints[wpIdx];
+                
+                if (wp.time && currentTimestamp < wp.time.getTime()) {
+                    waypointPopups[wpKey].popup.remove();
+                    waypointPopups[wpKey].marker.remove();
+                    delete waypointPopups[wpKey];
+                }
+            });
+
+            // Update route positions and draw progressive routes
+            routes.forEach(route => {
+                if (!route.active) return;
+
+                const currentTimestamp = route.startTime + (currentTime * 1000);
+                
+                // Find all points up to current time
+                const pointsUpToNow = [];
+                let currentPosition = null;
+                
+                for (let i = 0; i < route.trackPoints.length; i++) {
+                    const pt = route.trackPoints[i];
+                    
+                    if (pt.time && pt.time.getTime() <= currentTimestamp) {
+                        pointsUpToNow.push([pt.lon, pt.lat]);
+                        currentPosition = { lat: pt.lat, lon: pt.lon };
+                    } else if (pt.time && i > 0) {
+                        const prevPt = route.trackPoints[i - 1];
+                        if (prevPt.time && prevPt.time.getTime() <= currentTimestamp) {
+                            // Interpolate between previous and current point
+                            const progress = (currentTimestamp - prevPt.time.getTime()) /
+                                           (pt.time.getTime() - prevPt.time.getTime());
+                            const interpolatedLat = prevPt.lat + (pt.lat - prevPt.lat) * progress;
+                            const interpolatedLon = prevPt.lon + (pt.lon - prevPt.lon) * progress;
+                            pointsUpToNow.push([interpolatedLon, interpolatedLat]);
+                            currentPosition = { lat: interpolatedLat, lon: interpolatedLon };
+                        }
+                        break;
+                    }
+                }
+
+                // Update the route line with points up to current time
+                if (map.getSource(`route-${route.id}`)) {
+                    map.getSource(`route-${route.id}`).setData({
+                        type: 'Feature',
+                        properties: {},
+                        geometry: {
+                            type: 'LineString',
+                            coordinates: pointsUpToNow
+                        }
+                    });
+                }
+
+                // Update marker position
+                if (currentPosition && routeMarkers[route.id]) {
+                    routeMarkers[route.id].setLngLat([currentPosition.lon, currentPosition.lat]);
+                    routeMarkers[route.id].getElement().style.display = pointsUpToNow.length > 0 ? 'block' : 'none';
+                } else if (routeMarkers[route.id]) {
+                    routeMarkers[route.id].getElement().style.display = 'none';
+                }
+
+                // Show/hide waypoints
+                route.waypoints.forEach((wp, idx) => {
+                    const wpKey = `${route.id}-${idx}`;
+                    
+                    if (wp.time && currentTimestamp >= wp.time.getTime()) {
+                        if (!waypointPopups[wpKey]) {
+                            const popup = new maplibregl.Popup({
+                                closeButton: false,
+                                closeOnClick: false,
+                                offset: 8
+                            })
+                            .setLngLat([wp.lon, wp.lat])
+                            .setHTML(`<div class="waypoint-popup">${wp.name}</div>`)
+                            .addTo(map);
+
+                            // Add waypoint marker
+                            const wpEl = document.createElement('div');
+                            wpEl.style.width = '12px';
+                            wpEl.style.height = '12px';
+                            wpEl.style.borderRadius = '50%';
+                            wpEl.style.backgroundColor = route.color;
+                            wpEl.style.border = '2px solid white';
+                            wpEl.style.boxShadow = '0 0 4px rgba(0,0,0,0.3)';
+
+                            const wpMarker = new maplibregl.Marker({ element: wpEl })
+                                .setLngLat([wp.lon, wp.lat])
+                                .addTo(map);
+
+                            waypointPopups[wpKey] = { popup, marker: wpMarker };
+                        }
+                    }
+                });
+            });
+        }
+
+        // Splash screen animation with SVG calligraphy
+        function startSplashAnimation() {
+            const calligraphy = document.getElementById('calligraphy');
+            
+            // SVG calligraphy in bold, manly style (男っぽい)
+            const svg = `
+                <svg width="800" height="200" viewBox="0 0 800 200" xmlns="http://www.w3.org/2000/svg">
+                    <defs>
+                        <style>
+                            .stroke { 
+                                fill: none; 
+                                stroke: #000; 
+                                stroke-width: 12;
+                                stroke-linecap: round;
+                                stroke-linejoin: round;
+                                stroke-dasharray: 1000;
+                                stroke-dashoffset: 1000;
+                            }
+                            .char1 { animation: draw 1.2s ease-out 0s forwards; }
+                            .char2 { animation: draw 1.2s ease-out 0.3s forwards; }
+                            .char3 { animation: draw 1.2s ease-out 0.6s forwards; }
+                            .char4 { animation: draw 0.8s ease-out 0.9s forwards; }
+                            .char5 { animation: draw 0.8s ease-out 1.2s forwards; }
+                            .char6 { animation: draw 0.8s ease-out 1.5s forwards; }
+                            .char7 { animation: draw 0.8s ease-out 1.8s forwards; }
+                            .char8 { animation: draw 0.8s ease-out 2.1s forwards; }
+                            .char9 { animation: draw 0.8s ease-out 2.4s forwards; }
+                            @keyframes draw {
+                                to { stroke-dashoffset: 0; }
+                            }
+                        </style>
+                    </defs>
+                    
+                    <!-- 俺 (large, bold) -->
+                    <path class="stroke char1" d="M 30 40 L 30 140 M 20 60 L 70 60 M 35 80 L 65 100 M 20 120 L 70 120" stroke-width="16"/>
+                    
+                    <!-- た (large, bold) -->
+                    <path class="stroke char2" d="M 100 50 L 160 50 M 130 40 L 130 140 M 110 110 L 150 110" stroke-width="16"/>
+                    
+                    <!-- ち (large, bold) -->
+                    <path class="stroke char3" d="M 190 60 Q 220 80 190 100 Q 160 120 190 140 M 220 50 L 220 130" stroke-width="16"/>
+                    
+                    <!-- の -->
+                    <path class="stroke char4" d="M 270 70 Q 300 60 310 90 Q 320 120 290 130 Q 260 140 260 110" stroke-width="10"/>
+                    
+                    <!-- 青 -->
+                    <path class="stroke char5" d="M 360 50 L 360 140 M 340 70 L 380 70 M 350 90 L 370 90 M 340 110 L 380 110 M 345 130 L 375 130" stroke-width="10"/>
+                    
+                    <!-- 春 -->
+                    <path class="stroke char6" d="M 420 50 L 420 140 M 400 80 L 440 80 M 430 60 L 430 100 M 410 120 L 430 120" stroke-width="10"/>
+                    
+                    <!-- マ -->
+                    <path class="stroke char7" d="M 480 60 L 520 60 M 500 60 L 500 130" stroke-width="10"/>
+                    
+                    <!-- ッ -->
+                    <path class="stroke char8" d="M 550 100 L 560 110 M 565 95 L 575 105" stroke-width="10"/>
+                    
+                    <!-- プ -->
+                    <path class="stroke char9" d="M 600 60 L 600 140 M 600 70 Q 640 70 640 100 Q 640 130 600 130 M 655 75 L 665 75 M 655 95 L 665 95" stroke-width="10"/>
+                </svg>
+            `;
+            
+            calligraphy.innerHTML = svg;
+
+            // Fade out splash after animation
+            setTimeout(() => {
+                document.getElementById('splash').classList.add('fade-out');
+                setTimeout(() => {
+                    document.getElementById('splash').style.display = 'none';
+                }, 1000);
+            }, 3500);
+        }
+
+        // Initialize
+        initMap();
+    </script>
+</body>
+</html>
